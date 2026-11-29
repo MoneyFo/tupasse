@@ -27,7 +27,9 @@ const test = (name, fn) => { run(`S.data={};S.lic='info';S.sem='S1';S.rule='max'
 // notes d'exemple du S1 d'Informatique (les mêmes que celles pré-remplies sur le site)
 const sample = `(()=>{const r=rows();const c1=[9,8,11,10,12,8,13,12,11,14],c2={1:7,3:10,6:12,7:11,8:12,9:15};
   r.forEach((x,i)=>{x.cc=[String(c1[i]),c2[i]!=null?String(c2[i]):'']})})()`;
-const ds = () => run(`calc(grp(pool()).DS)`);
+const ds = () => run(`calc(grp(rows()).DS)`);
+// conditions de validation : [{k, sem, need}], la moyenne générale ('*') en dernier
+const goals = () => run(`goals().map(x=>({k:x.k,sem:x.sem,need:x.p.need,valid:x.p.valid,ok:isOk(x.p)}))`);
 
 test('affichage sans arrondi', () => {
   assert.strictEqual(run(`fmt((8.5+11.25)/2)`), '9,875');
@@ -54,18 +56,45 @@ test('pourcentages 60/40 et 25/65/(10)', () => {
   near(ds().need, (220 - 141.4) / 6.6, 'DS');        // 11,909…
 });
 
+test('conditions du semestre : bloc DS à 10 et moyenne à 10 (exemple du S1)', () => {
+  run(sample);
+  const g = goals();
+  assert.strictEqual(g.map(x => x.k).join(), 'DS,*');
+  near(g[0].need, (220 - 147) / 6, 'DS');           // 12,1666… : c'est lui qui décide
+  near(g[1].need, (300 - 245) / 6, 'moyenne');      // 9,1666… (TS 37,5 + ES 60,5 + DS 147)
+});
+
+test('les blocs TS, LS, ES se compensent, pas le bloc DS', () => {
+  // DS à 12, TS à 6, ES à 10 : semestre validé malgré TS sous 10
+  run(`rows().forEach(x=>{const n=x.b==='DS'?'12':x.b==='TS'?'6':'10';x.cc=[n,n]})`);
+  assert.ok(goals().every(x => x.ok), 'validé par compensation');
+  // DS à 9,5, le reste à 18 : moyenne largement au-dessus de 10, mais DS pas compensable
+  run(`rows().forEach(x=>{const n=x.b==='DS'?'9.5':'18';x.cc=[n,n]})`);
+  const g = goals();
+  assert.ok(!g[0].ok && g[1].ok, 'DS sous 10 : pas validé');
+});
+
 test('compensation annuelle S1 + S2', () => {
   run(sample);
   run(`S.annual=true`);
-  near(ds().need, (460 - 147) / 30, 'DS année');     // 10,4333…
+  const g = goals();
+  assert.strictEqual(g.map(x => x.k + (x.sem || '')).join(), 'DSS1,DSS2,*');
+  near(g[0].need, (220 - 147) / 6, 'DS du S1');      // toujours à 10 dans son semestre
+  near(g[1].need, 10, 'DS du S2, encore vide');
+  near(g[2].need, (600 - 245) / 36, 'moyenne de l’année'); // 9,861…
 });
 
-test('règles de rattrapage avec pourcentages', () => {
-  const r = `({k:2,cc:['8','14'],w:['60','40']})`;
-  run(`S.rule='cc'`); near(run(`rated(${r},12)`), 12.8, 'remplace le CC le plus faible');
-  run(`S.rule='moy3'`); near(run(`rated(${r},12)`), (10.4 * 100 + 50 * 12) / 150, 'moyenne des CC et du rattrapage');
-  run(`S.rule='max'`); near(run(`rated(${r},12)`), 12, 'garde le meilleur');
-  near(run(`rated(${r},9)`), 10.4, 'garde la moyenne des CC si elle est meilleure');
+test('seconde chance : cas 1 et cas 2 du RGE, avec pourcentages', () => {
+  const r = `({k:2,cc:['8','14'],w:['60','40']})`;   // moyenne des CC : 10,4
+  run(`S.rule='max'`); near(run(`rated(${r},12)`), 12, 'cas 1 : remplace la moyenne');
+  near(run(`rated(${r},9)`), 10.4, 'cas 1 : garde la moyenne des CC si elle est meilleure');
+  run(`S.rule='half'`); near(run(`rated(${r},12)`), 11.2, 'cas 2 : 50 / 50');
+  near(run(`rated(${r},9)`), 10.4, 'cas 2 : garde la moyenne des CC si elle est meilleure');
+});
+
+test('anciennes règles de rattrapage converties', () => {
+  run(`S.rule='moy3';migrate()`); assert.strictEqual(run(`S.rule`), 'half');
+  run(`S.rule='cc';migrate()`); assert.strictEqual(run(`S.rule`), 'max');
 });
 
 test('note à viser au rattrapage (phase 2)', () => {
