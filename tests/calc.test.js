@@ -92,6 +92,24 @@ test('seconde chance : cas 1 et cas 2 du RGE, avec pourcentages', () => {
   near(run(`rated(${r},9)`), 10.4, 'cas 2 : garde la moyenne des CC si elle est meilleure');
 });
 
+test('cas de seconde chance réglé sur la matière', () => {
+  run(`S.rule='max'`);
+  near(run(`rated({k:2,cc:['8','14'],w:['60','40'],sc:'half'},12)`), 11.2, 'cas 2 sur la matière, cas 1 par défaut');
+  run(`S.rule='half'`);
+  near(run(`rated({k:2,cc:['8','14'],w:['60','40'],sc:'max'},12)`), 12, 'cas 1 sur la matière, cas 2 par défaut');
+  near(run(`rated({k:2,cc:['8','14'],w:['60','40']},12)`), 11.2, 'sans réglage : le cas par défaut');
+});
+
+test('compensation annuelle : le semestre peut aussi passer seul', () => {
+  run(`S.sem='S5';S.annual=true;rows().forEach(x=>{x.cc=['12','12']})`);   // S5 validé seul, S6 encore vide
+  let b = run(`(()=>{const o=bestGoals();return {annual:o.annual,ok:o.G.every(x=>isOk(x.p))}})()`);
+  assert.ok(!b.annual && b.ok, 'S5 validé seul, même si le S6 n’a pas de notes');
+  // S5 : DS à 10 mais le reste à 5 (moyenne 8,67) ; S6 à 14 partout : la compensation annuelle valide
+  run(`rows().forEach(x=>{const n=x.b==='DS'?'10':'5';x.cc=[n,n]});rowsOf('S6').forEach(x=>{x.cc=['14','14']})`);
+  b = run(`(()=>{const o=bestGoals();return {annual:o.annual,ok:o.G.every(x=>isOk(x.p))}})()`);
+  assert.ok(b.annual && b.ok, 'validé par la compensation annuelle');
+});
+
 test('anciennes règles de rattrapage converties', () => {
   run(`S.rule='moy3';migrate()`); assert.strictEqual(run(`S.rule`), 'half');
   run(`S.rule='cc';migrate()`); assert.strictEqual(run(`S.rule`), 'max');

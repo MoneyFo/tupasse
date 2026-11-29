@@ -17,11 +17,12 @@ Choisis ta licence, puis ton semestre.
 - Tant qu'il reste des CC à passer, le site donne la note à viser au(x) CC restant(s).
   Quand tous les CC sont notés et que le semestre n'est pas validé, il donne la note à viser au rattrapage
   (bouton « rattrapage ? » sur chaque matière ; celles sous 10 sont cochées par défaut).
-- Les deux cas de seconde chance du RGE (art. 5.1), au choix :
+- Les deux cas de seconde chance du RGE (art. 5.2), choisis par l'enseignant de chaque UE : un cas par défaut
+  dans les règles de calcul, et un bouton « cas 1 / cas 2 » sur chaque matière :
   - cas 1 : elle remplace la moyenne des CC si elle est meilleure ;
   - cas 2 : elle compte pour 50 % de la note si c'est mieux que la moyenne des CC.
 - **Compensation annuelle** (option, S1 + S2, S3 + S4, S5 + S6) : le bloc DS doit avoir 10 dans chacun des deux semestres,
-  et la moyenne de l'année doit avoir 10.
+  et la moyenne de l'année doit avoir 10. Le semestre peut aussi passer seul : le site garde le chemin le plus facile.
 - **Matières à choix** (activité d'ouverture, option, LVE…) : un menu sous la matière pour indiquer ce que tu as pris.
 - **Sauvegarder / restaurer** : un code à copier pour retrouver ses notes sur un autre appareil.
 - **Une erreur dans la maquette ?** ouvre une issue GitHub pré-remplie avec la licence et le semestre.

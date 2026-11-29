@@ -12,6 +12,7 @@
  * Vocabulaire des données d'une matière (une « ligne », r) :
  *   b bloc (DS, TS…) · n nom · e ECTS · cc notes des CC (texte saisi) · k nombre de CC (sinon S.ncc)
  *   w pourcentages saisis · pw pourcentages affichés · ra rattrapage · rt « je repasse » forcé (true/false/null)
+ *   sc cas de seconde chance de la matière ('max' cas 1, 'half' cas 2 ; sinon le cas par défaut S.rule)
  *   va matière déjà validée · o options possibles · oc option choisie
  */
 
@@ -155,15 +156,17 @@ function prep(r) {
 }
 const ccAvg = r => prep(r).m;
 
-// note de la matière avec la seconde chance ra, selon les deux cas du RGE UPF 2025-2026 (art. 5.1),
-// choisis dans « règles de calcul ». dans les deux cas, la seconde chance ne peut pas faire baisser la note
+// cas de seconde chance d'une matière : choisi par l'enseignant de l'UE (RGE UPF 2025-2026, art. 5.2),
+// réglable sur la matière ; sinon le cas par défaut de « règles de calcul »
+const scOf = r => (r.sc === 'max' || r.sc === 'half' ? r.sc : S.rule);
+// note de la matière avec la seconde chance ra. dans les deux cas, la seconde chance ne peut pas faire baisser la note
 function withRa(p, ra) {
   const { m } = p;
   if (!ok(ra) || m == null) return m;
-  if (S.rule === 'half') return Math.max(m, (m + ra) / 2);   // cas 2 : compte pour 50 % si c'est mieux
+  if (scOf(p.r) === 'half') return Math.max(m, (m + ra) / 2);   // cas 2 : compte pour 50 % si c'est mieux
   return Math.max(m, ra);                                     // cas 1 : remplace la moyenne des CC si c'est mieux
 }
-const rated = (r, ra) => withRa(prep(r), ra);
+const rated = (r, ra) => withRa(prep(r), ra);   // (prep garde r, d'où le cas de la matière)
 
 /* calcule un bloc (liste de matières) et renvoie :
  *   phase 1 : il reste des CC à passer → inconnues = CC vides
@@ -218,7 +221,7 @@ const epl = R => R.phase === 2 ? 'au rattrapage'
 // compensation annuelle : S1+S2, S3+S4, S5+S6 (si l'autre semestre existe dans la licence)
 const partner = () => { const n = +S.sem.slice(1), k = 'S' + (n % 2 ? n + 1 : n - 1); return P()[k] ? k : null; };
 const annualOn = () => !!(S.annual && partner());
-const pool = () => (annualOn() ? rows().concat(rowsOf(partner())) : rows());
+const pool = (annual = annualOn()) => (annual ? rows().concat(rowsOf(partner())) : rows());
 
 /* conditions pour valider (RGE UPF 2025-2026, art. 12.1) :
  *   - chaque bloc disciplinaire (DS, DS-A, DS-B) à 10 : il n'est pas compensable ;
@@ -227,14 +230,24 @@ const pool = () => (annualOn() ? rows().concat(rowsOf(partner())) : rows());
  * et c'est la moyenne de l'année qui doit être à 10. une licence sans bloc DS (licence pro) n'a que la moyenne.
  * renvoie [{ k: bloc ou '*' pour la moyenne, sem, p: calc(…) }, …], la moyenne en dernier */
 const isDS = k => /^DS/.test(k);
-function goals() {
-  const sems = annualOn() ? [S.sem, partner()].sort() : [S.sem], out = [];
+function goals(annual = annualOn()) {
+  const sems = annual ? [S.sem, partner()].sort() : [S.sem], out = [];
   for (const s of sems) {
     const g = grp(rowsOf(s));
     for (const k in g) if (isDS(k)) out.push({ k, sem: s, p: calc(g[k]) });
   }
-  out.push({ k: '*', p: calc(pool()) });
+  out.push({ k: '*', p: calc(pool(annual)) });
   return out;
+}
+// difficulté d'un ensemble de conditions : la note à viser la plus haute (-99 : tout est rempli, 99 : rattrapage à choisir)
+const hardness = G => Math.max(...G.filter(x => x.p.E).map(x => (x.p.valid ? -99 : x.p.need == null ? 99 : x.p.need)), -99);
+// conditions retenues : en compensation annuelle, le semestre peut aussi passer seul (art. 10 et 12.1) ;
+// on garde le chemin le plus facile, le semestre seul à égalité. renvoie { G, annual }
+function bestGoals() {
+  const solo = goals(false);
+  if (!annualOn()) return { G: solo, annual: false };
+  const year = goals(true);
+  return hardness(year) < hardness(solo) ? { G: year, annual: true } : { G: solo, annual: false };
 }
 const isOk = p => p.valid || !p.E;   // condition remplie (ou rien à calculer)
 
@@ -311,6 +324,7 @@ function rowHTML(r, i) {
     + `<label class="f ra">rattrapage<input class="in" data-f="ra" inputmode="decimal" placeholder="—" value="${esc(r.ra)}"></label>`;
   const tools = r.va ? '' : sel
     + (k > 1 ? `<button class="mini pw" data-act="pw" aria-pressed="${!!r.pw}" title="modifier le pourcentage de chaque note">${r.pw ? '✓ %' : '%'}</button>` : '')
+    + `<button class="mini sc" data-act="sc" aria-pressed="${scOf(r) === 'half'}" title="seconde chance de cette matière : cas 1, remplace la moyenne des CC si elle est meilleure ; cas 2, compte pour 50 % si c'est mieux">${scOf(r) === 'half' ? 'cas 2' : 'cas 1'}</button>`
     + '<button class="mini" data-act="rt" hidden>rattrapage ?</button>';
   return `<div class="row${r.va ? ' acq' : ''}" data-i="${i}">
     <div class="rhead"><div class="nm">${esc(r.n)}</div><div class="meta"><span class="ects">${fmt(ects(r))} ects</span><span data-chip></span></div></div>
@@ -333,9 +347,10 @@ const short = p => !p.E ? 'acquis' : p.valid ? 'validé' : p.need == null ? (p.p
 
 // met à jour les chiffres sans reconstruire la page (appelé à chaque saisie)
 function update() {
-  const ann = annualOn(), ord = order(), gS = grp(rows()), perS = {};
+  const ord = order(), gS = grp(rows()), perS = {};
   for (const k in gS) perS[k] = calc(gS[k]);   // chaque bloc du semestre seul, pour les en-têtes
-  const G = goals(), all = G[G.length - 1].p, done = G.every(x => isOk(x.p));
+  const { G, annual: ann } = bestGoals(), soloWins = annualOn() && !ann;   // ann : la carte parle de l'année
+  const all = G[G.length - 1].p, done = G.every(x => isOk(x.p));
   const myDS = k => G.find(x => x.k === k && x.sem === S.sem);   // condition « bloc DS » de ce semestre
   // nom d'une condition : « bloc DS », « bloc DS · S6 » en mode annuel, « moyenne du semestre / de l'année »
   const gname = x => x.k === '*' ? (ann ? 'moyenne de l’année' : 'moyenne du semestre') : `bloc ${BI(x.k).code}${ann ? ' · ' + x.sem : ''}`;
@@ -401,9 +416,11 @@ function update() {
     s = n <= 10 ? '' : n <= 14 ? 'mid' : 'hard';
     big = fmt(n) + '<small>/20</small>';
     sub = (R.phase === 1 ? (R.n === 1 ? `sur la dernière épreuve ${where}` : `sur chacune des ${R.n} épreuves qui restent ${where}`)
-      : `sur chacune des ${R.n} matière(s) repassée(s) ${where}`)
+      : R.n === 1 ? `au rattrapage de la matière repassée ${where}` : `sur chacune des ${R.n} matières repassées ${where}`)
       + (X.k === '*' ? `, pour que ${the(X)} soit à 10. les blocs se compensent entre eux.` : ', pour qu’il ait 10 : le bloc disciplinaire n’est pas compensable.');
   }
+  // compensation annuelle cochée, mais valider le semestre seul est plus facile : on le dit
+  if (R && soloWins) sub += ' (le semestre seul est plus facile à valider que la compensation annuelle.)';
   const card = $('card');
   card.dataset.s = s;
   $('lbl').textContent = lbl;
@@ -445,6 +462,7 @@ function readSave(code) {
       if (Number.isInteger(r.k) && r.k >= 1 && r.k <= MAXCC) row.k = r.k;
       if (Array.isArray(r.w)) row.w = strs(r.w);
       if (r.pw) row.pw = true;
+      if (r.sc === 'max' || r.sc === 'half') row.sc = r.sc;
       if (Array.isArray(r.o)) row.o = r.o.map(str);
       if (r.oc != null) row.oc = str(r.oc);
       data[key].push(row);
@@ -503,6 +521,7 @@ document.addEventListener('click', e => {
   else if (t.dataset.act) {
     const a = t.dataset.act, row = t.closest('[data-i]'), r = row ? rows()[+row.dataset.i] : null;
     if (a === 'rt') r.rt = t.getAttribute('aria-pressed') !== 'true';
+    else if (a === 'sc') r.sc = scOf(r) === 'half' ? 'max' : 'half';
     else if (a === 'pw') { r.pw = !r.pw; if (!r.pw) delete r.w; }      // décocher « % » = retour aux parts égales
     else if (a === 'va') r.va = !r.va;
     else if (a === 'del') rows().splice(+row.dataset.i, 1);
