@@ -12,6 +12,7 @@
  * Vocabulaire des données d'une matière (une « ligne », r) :
  *   b bloc (DS, TS…) · n nom · e ECTS · cc notes des CC (texte saisi) · k nombre de CC (sinon S.ncc)
  *   w pourcentages saisis · pw pourcentages affichés · ra rattrapage · rt « je repasse » forcé (true/false/null)
+ *   sc cas de seconde chance de la matière ('max' cas 1, 'half' cas 2 ; sinon le cas par défaut S.rule)
  *   va matière déjà validée · o options possibles · oc option choisie
  */
 
@@ -85,6 +86,8 @@ if (!S || !S.data) {
 function migrate() {
   if (!LIC[S.lic]) S.lic = 'info';
   if (!(S.ncc >= 1)) S.ncc = 2;
+  // anciennes règles de rattrapage : « moyenne avec le rattrapage » devient le cas 2 du RGE, les autres le cas 1
+  S.rule = S.rule === 'moy3' || S.rule === 'half' ? 'half' : 'max';
   for (const k of Object.keys(S.data)) if (!k.includes(':')) { S.data['info:' + k] = S.data[k]; delete S.data[k]; }
   for (const [k, list] of Object.entries(S.data)) {
     const [lic, sem] = k.split(':'), pre = LIC[lic] && LIC[lic].P[sem] ? LIC[lic].P[sem][1] : [];
@@ -153,21 +156,17 @@ function prep(r) {
 }
 const ccAvg = r => prep(r).m;
 
-// note de la matière avec un rattrapage ra, selon la règle choisie dans « règles de calcul »
+// cas de seconde chance d'une matière : choisi par l'enseignant de l'UE (RGE UPF 2025-2026, art. 5.2),
+// réglable sur la matière ; sinon le cas par défaut de « règles de calcul »
+const scOf = r => (r.sc === 'max' || r.sc === 'half' ? r.sc : S.rule);
+// note de la matière avec la seconde chance ra. dans les deux cas, la seconde chance ne peut pas faire baisser la note
 function withRa(p, ra) {
-  const { m, v, w, T } = p;
+  const { m } = p;
   if (!ok(ra) || m == null) return m;
-  if (S.rule === 'moy3') {                       // moyenne des CC et du rattrapage : il pèse comme une note moyenne
-    const wb = T / w.filter(x => x > 0).length;
-    return (m * T + wb * ra) / (T + wb);
-  }
-  if (S.rule === 'cc') {                         // remplace le CC le plus faible, qui garde son pourcentage
-    const lo = v.reduce((a, x, j) => (w[j] > 0 && (a < 0 || x < v[a]) ? j : a), -1);
-    return m + w[lo] * (ra - v[lo]) / T;
-  }
-  return Math.max(m, ra);                        // garde le rattrapage s'il est meilleur
+  if (scOf(p.r) === 'half') return Math.max(m, (m + ra) / 2);   // cas 2 : compte pour 50 % si c'est mieux
+  return Math.max(m, ra);                                     // cas 1 : remplace la moyenne des CC si c'est mieux
 }
-const rated = (r, ra) => withRa(prep(r), ra);
+const rated = (r, ra) => withRa(prep(r), ra);   // (prep garde r, d'où le cas de la matière)
 
 /* calcule un bloc (liste de matières) et renvoie :
  *   phase 1 : il reste des CC à passer → inconnues = CC vides
@@ -222,7 +221,35 @@ const epl = R => R.phase === 2 ? 'au rattrapage'
 // compensation annuelle : S1+S2, S3+S4, S5+S6 (si l'autre semestre existe dans la licence)
 const partner = () => { const n = +S.sem.slice(1), k = 'S' + (n % 2 ? n + 1 : n - 1); return P()[k] ? k : null; };
 const annualOn = () => !!(S.annual && partner());
-const pool = () => (annualOn() ? rows().concat(rowsOf(partner())) : rows());
+const pool = (annual = annualOn()) => (annual ? rows().concat(rowsOf(partner())) : rows());
+
+/* conditions pour valider (RGE UPF 2025-2026, art. 12.1) :
+ *   - chaque bloc disciplinaire (DS, DS-A, DS-B) à 10 : il n'est pas compensable ;
+ *   - la moyenne générale à 10 : les autres blocs se compensent entre eux et avec le bloc disciplinaire.
+ * en compensation annuelle, le bloc disciplinaire doit être à 10 dans chacun des deux semestres,
+ * et c'est la moyenne de l'année qui doit être à 10. une licence sans bloc DS (licence pro) n'a que la moyenne.
+ * renvoie [{ k: bloc ou '*' pour la moyenne, sem, p: calc(…) }, …], la moyenne en dernier */
+const isDS = k => /^DS/.test(k);
+function goals(annual = annualOn()) {
+  const sems = annual ? [S.sem, partner()].sort() : [S.sem], out = [];
+  for (const s of sems) {
+    const g = grp(rowsOf(s));
+    for (const k in g) if (isDS(k)) out.push({ k, sem: s, p: calc(g[k]) });
+  }
+  out.push({ k: '*', p: calc(pool(annual)) });
+  return out;
+}
+// difficulté d'un ensemble de conditions : la note à viser la plus haute (-99 : tout est rempli, 99 : rattrapage à choisir)
+const hardness = G => Math.max(...G.filter(x => x.p.E).map(x => (x.p.valid ? -99 : x.p.need == null ? 99 : x.p.need)), -99);
+// conditions retenues : en compensation annuelle, le semestre peut aussi passer seul (art. 10 et 12.1) ;
+// on garde le chemin le plus facile, le semestre seul à égalité. renvoie { G, annual }
+function bestGoals() {
+  const solo = goals(false);
+  if (!annualOn()) return { G: solo, annual: false };
+  const year = goals(true);
+  return hardness(year) < hardness(solo) ? { G: year, annual: true } : { G: solo, annual: false };
+}
+const isOk = p => p.valid || !p.E;   // condition remplie (ou rien à calculer)
 
 /* ---------- 5. affichage ---------- */
 
@@ -297,6 +324,7 @@ function rowHTML(r, i) {
     + `<label class="f ra">rattrapage<input class="in" data-f="ra" inputmode="decimal" placeholder="—" value="${esc(r.ra)}"></label>`;
   const tools = r.va ? '' : sel
     + (k > 1 ? `<button class="mini pw" data-act="pw" aria-pressed="${!!r.pw}" title="modifier le pourcentage de chaque note">${r.pw ? '✓ %' : '%'}</button>` : '')
+    + `<button class="mini sc" data-act="sc" aria-pressed="${scOf(r) === 'half'}" title="seconde chance de cette matière : cas 1, remplace la moyenne des CC si elle est meilleure ; cas 2, compte pour 50 % si c'est mieux">${scOf(r) === 'half' ? 'cas 2' : 'cas 1'}</button>`
     + '<button class="mini" data-act="rt" hidden>rattrapage ?</button>';
   return `<div class="row${r.va ? ' acq' : ''}" data-i="${i}">
     <div class="rhead"><div class="nm">${esc(r.n)}</div><div class="meta"><span class="ects">${fmt(ects(r))} ects</span><span data-chip></span></div></div>
@@ -319,17 +347,25 @@ const short = p => !p.E ? 'acquis' : p.valid ? 'validé' : p.need == null ? (p.p
 
 // met à jour les chiffres sans reconstruire la page (appelé à chaque saisie)
 function update() {
-  const ann = annualOn(), ord = order(), gA = grp(pool()), gS = grp(rows()), per = {}, perS = {};
-  for (const k in gA) per[k] = calc(gA[k]);    // calcul utilisé partout (sur l'année si l'option est cochée)
-  for (const k in gS) perS[k] = calc(gS[k]);   // calcul du semestre seul, pour les en-têtes de bloc
+  const ord = order(), gS = grp(rows()), perS = {};
+  for (const k in gS) perS[k] = calc(gS[k]);   // chaque bloc du semestre seul, pour les en-têtes
+  const { G, annual: ann } = bestGoals(), soloWins = annualOn() && !ann;   // ann : la carte parle de l'année
+  const all = G[G.length - 1].p, done = G.every(x => isOk(x.p));
+  const myDS = k => G.find(x => x.k === k && x.sem === S.sem);   // condition « bloc DS » de ce semestre
+  // nom d'une condition : « bloc DS », « bloc DS · S6 » en mode annuel, « moyenne du semestre / de l'année »
+  const gname = x => x.k === '*' ? (ann ? 'moyenne de l’année' : 'moyenne du semestre') : `bloc ${BI(x.k).code}${ann ? ' · ' + x.sem : ''}`;
+  const the = x => (x.k === '*' ? 'la ' : 'le ') + gname(x), toThe = x => (x.k === '*' ? 'à la ' : 'au ') + gname(x);
   for (const k of ord) {
-    const t = document.querySelector(`[data-tot="${CSS.escape(k)}"]`), p = perS[k], a = per[k];
+    const t = document.querySelector(`[data-tot="${CSS.escape(k)}"]`), p = perS[k];
     if (t && p) t.textContent = `${fmt((gS[k] || []).reduce((s, r) => s + ects(r), 0))} ects`
-      + (p.cur != null ? ` · moyenne ${fmt(p.cur)}` : '') + (ann && a && a.cur != null ? ` · année ${fmt(a.cur)}` : '');
-    const n = document.querySelector(`[data-bneed="${CSS.escape(k)}"]`);
-    if (n) n.innerHTML = a && !S.edit && (a.valid || !a.E) ? `<span class="tag t">${short(a)}</span>` : '';
+      + (p.cur != null ? ` · moyenne ${fmt(p.cur)}` : '');
+    const n = document.querySelector(`[data-bneed="${CSS.escape(k)}"]`), d = myDS(k);
+    if (n) n.innerHTML = S.edit || !p ? '' : !p.E ? '<span class="tag t">acquis</span>'
+      : d ? (isOk(d.p) ? `<span class="tag t">${short(d.p)}</span>` : '<span class="tag">10 obligatoire</span>')
+      : '<span class="tag">compensable</span>';
   }
-  // pastille de chaque matière (= note), bouton « rattrapage ? », total des pourcentages
+  // pastille de chaque matière (= note), bouton « rattrapage ? », total des pourcentages.
+  // le rattrapage se décide sur tout le semestre (ou l'année) : la seconde chance vient après tous les CC
   document.querySelectorAll('#list .row[data-i]').forEach(el => {
     const r = rows()[el.dataset.i], c = el.querySelector('[data-chip]'), bt = el.querySelector('[data-act=rt]');
     if (!c) return;                                                  // ligne du mode édition
@@ -342,54 +378,62 @@ function update() {
       hint.textContent = is100 ? 'total : 100 %' : `total : ${fmt(t)} % · les pourcentages sont ramenés à 100 %`;
       hint.classList.toggle('warn', !is100);
     }
-    const G = per[r.b], avg = ccAvg(r);
-    if (G.phase === 1) c.innerHTML = avg == null ? '' : `<span class="tag">= ${fmt(avg)}</span>`;
-    else if (G.inR(r)) c.innerHTML = '';
+    const avg = ccAvg(r);
+    if (all.phase === 1) c.innerHTML = avg == null ? '' : `<span class="tag">= ${fmt(avg)}</span>`;
+    else if (all.inR(r)) c.innerHTML = '';
     else { const m = rated(r, num(r.ra)); c.innerHTML = `<span class="tag ${m < 10 ? 'p' : ''}">= ${fmt(m)}</span>`; }
     if (bt) {
-      bt.hidden = !(G.phase === 2 && !G.valid && !ok(num(r.ra)) && avg != null);
-      bt.setAttribute('aria-pressed', G.inR(r));
-      bt.textContent = G.inR(r) ? '✓ rattrapage' : 'rattrapage ?';
+      bt.hidden = !(all.phase === 2 && !done && !ok(num(r.ra)) && avg != null);
+      bt.setAttribute('aria-pressed', all.inR(r));
+      bt.textContent = all.inR(r) ? '✓ rattrapage' : 'rattrapage ?';
     }
   });
-  // carte résultat : le bloc le plus serré (pas validé, note à viser la plus haute)
-  let R = null, which = '', w = null;
-  for (const k in per) {
-    const p = per[k];
-    if (!p.E) continue;
-    const sc = p.valid ? -99 : p.need == null ? 99 : p.need;
-    if (!w || sc > w.s) w = { s: sc, k };
+  // carte résultat : la condition la plus serrée (pas remplie, note à viser la plus haute)
+  let w = null;
+  for (const x of G) {
+    if (!x.p.E) continue;
+    const sc = x.p.valid ? -99 : x.p.need == null ? 99 : x.p.need;
+    if (!w || sc > w.s) w = { s: sc, x };
   }
-  if (w) { R = per[w.k]; which = w.k; }
-  const yr = ann ? ` sur l’année (${[S.sem, partner()].sort().join(' + ')})` : '';
-  const pre = (ann ? 'année · ' : '') + (which ? `bloc ${BI(which).code} · ` : ''), ep = R ? epl(R) : '';
-  let s = '', big = '–', sub = '', lbl = pre + 'note à viser ' + ep;   // s : couleur de la carte selon l'effort
+  const X = w && w.x, R = X && X.p, perOk = ann ? 'l’année est validée' : 'le semestre est validé';
+  const ep = R ? epl(R) : '', lbl0 = X ? gname(X) + ' · ' : '';
+  let s = '', big = '–', sub = '', lbl = lbl0 + 'note à viser ' + ep;   // s : couleur de la carte selon l'effort
+  const hasDS = G.length > 1;
   if (!R) { s = 'done'; lbl = 'note à viser'; sub = rows().length ? 'toutes les matières sont déjà validées.' : 'ajoute tes matières et leurs ects pour commencer.'; }
-  else if (R.valid) { s = 'ok'; lbl = (ann ? 'année · ' : '') + 'tous les blocs'; big = 'validé'; sub = 'chaque bloc a déjà 10 de moyenne' + yr + (R.phase === 2 ? ', pas besoin de rattrapage.' : '.'); }
-  else if (R.need == null) { s = 'no'; lbl = pre + 'moyenne après les CC'; big = fmt(R.fin) + '<small>/20</small>'; sub = `il manque ${fmt(10 - R.fin)} point(s) à ce bloc${yr}. appuie sur « rattrapage ? » pour les matières que tu passes au rattrapage.`; }
-  else if (R.need <= 0) { s = 'ok'; big = '0<small>/20</small>'; sub = `même avec 0 ${ep}, tous tes blocs sont à 10${yr}.`; }
+  else if (done) {
+    s = 'ok'; lbl = ann ? 'année' : 'semestre'; big = 'validé';
+    sub = (hasDS ? `le bloc disciplinaire a 10${ann ? ' dans les deux semestres' : ''} et la ` : 'la ') + `moyenne ${ann ? 'de l’année' : 'du semestre'} aussi`
+      + (all.phase === 2 ? ', pas besoin de rattrapage.' : '.');
+  }
+  else if (R.need == null) { s = 'no'; lbl = lbl0 + 'après les CC'; big = fmt(R.fin) + '<small>/20</small>'; sub = `il manque ${fmt(10 - R.fin)} point(s) ${toThe(X)}. appuie sur « rattrapage ? » pour les matières que tu passes au rattrapage.`; }
+  else if (R.need <= 0) { s = 'ok'; big = '0<small>/20</small>'; sub = `même avec 0 ${ep}, ${perOk}.`; }
   else if (R.need > 20) {
     s = 'no'; big = '&gt;20';
-    sub = R.phase === 1 ? `même avec 20 ${ep}, ce bloc plafonne à ${fmt(R.f(20))}${yr}. il restera le rattrapage.`
-      : `même avec 20 au rattrapage sur ces ${R.n} matière(s), ce bloc plafonne à ${fmt(R.f(20))}${yr}. ajoute des matières à repasser.`;
+    sub = R.phase === 1 ? `même avec 20 ${ep}, ${the(X)} plafonne à ${fmt(R.f(20))}. il restera le rattrapage.`
+      : `même avec 20 au rattrapage sur ces ${R.n} matière(s), ${the(X)} plafonne à ${fmt(R.f(20))}. ajoute des matières à repasser.`;
   } else {
-    const n = ceil(R.need);
+    const n = ceil(R.need), where = X.k === '*' ? (ann ? 'de l’année' : 'du semestre') : 'de ce bloc';
     s = n <= 10 ? '' : n <= 14 ? 'mid' : 'hard';
     big = fmt(n) + '<small>/20</small>';
-    sub = (R.phase === 1 ? `sur chacune des ${R.n} épreuves qui restent dans ce bloc` : `sur chacune des ${R.n} matière(s) repassée(s) de ce bloc`)
-      + `${yr}, pour qu’il ait 10. c’est le bloc le plus serré.`;
+    sub = (R.phase === 1 ? (R.n === 1 ? `sur la dernière épreuve ${where}` : `sur chacune des ${R.n} épreuves qui restent ${where}`)
+      : R.n === 1 ? `au rattrapage de la matière repassée ${where}` : `sur chacune des ${R.n} matières repassées ${where}`)
+      + (X.k === '*' ? `, pour que ${the(X)} soit à 10. les blocs se compensent entre eux.` : ', pour qu’il ait 10 : le bloc disciplinaire n’est pas compensable.');
   }
+  // compensation annuelle cochée, mais valider le semestre seul est plus facile : on le dit
+  if (R && soloWins) sub += ' (le semestre seul est plus facile à valider que la compensation annuelle.)';
   const card = $('card');
   card.dataset.s = s;
   $('lbl').textContent = lbl;
   $('big').innerHTML = big;
   $('big').classList.toggle('long', big.replace(/<small>.*$/, '').length > 4);   // 3 décimales : chiffre plus petit
   $('sub').textContent = sub;
-  // liste des blocs sous le grand chiffre (y compris ceux du semestre jumeau en mode annuel)
-  $('bl').innerHTML = ord.concat(Object.keys(per).filter(k => !ord.includes(k))).filter(k => per[k]).map(k => {
-    const p = per[k], bi = BI(k);
-    return `<div><span class="bk" style="--c:${bi.col}">${esc(bi.code)}</span><span class="bm">${p.cur != null ? (ann ? 'moyenne annuelle ' : 'moyenne ') + fmt(p.cur) : p.E ? 'pas encore de note' : 'matières acquises'}</span><span class="bs">${short(p)}</span></div>`;
-  }).join('');
+  // sous le grand chiffre : les conditions (blocs DS, moyenne), puis les autres blocs du semestre, compensables
+  const line = (code, col, cur, E, st) => `<div><span class="bk" style="--c:${col}">${esc(code)}</span><span class="bm">${cur != null ? 'moyenne ' + fmt(cur) : E ? 'pas encore de note' : 'matières acquises'}</span><span class="bs">${st}</span></div>`;
+  const st = p => (p.valid ? '10 ✓' : short(p));   // « validé » seulement pour le semestre entier, sur la carte
+  $('bl').innerHTML = G.map(x => x.k === '*'
+    ? line(ann ? 'année' : 'semestre', 'var(--coral)', x.p.cur, x.p.E, st(x.p))
+    : line(BI(x.k).code + (ann ? ' ' + x.sem : ''), BI(x.k).col, x.p.cur, x.p.E, st(x.p))).join('')
+    + ord.filter(k => !isDS(k) && perS[k]).map(k => line(BI(k).code, BI(k).col, perS[k].cur, perS[k].E, perS[k].E ? 'compensable' : 'acquis')).join('');
 }
 
 /* ---------- 6. sauvegarde par code, thème ---------- */
@@ -418,6 +462,7 @@ function readSave(code) {
       if (Number.isInteger(r.k) && r.k >= 1 && r.k <= MAXCC) row.k = r.k;
       if (Array.isArray(r.w)) row.w = strs(r.w);
       if (r.pw) row.pw = true;
+      if (r.sc === 'max' || r.sc === 'half') row.sc = r.sc;
       if (Array.isArray(r.o)) row.o = r.o.map(str);
       if (r.oc != null) row.oc = str(r.oc);
       data[key].push(row);
@@ -425,7 +470,7 @@ function readSave(code) {
   }
   return {
     data,
-    rule: ['max', 'cc', 'moy3'].includes(o.rule) ? o.rule : 'max',
+    rule: typeof o.rule === 'string' ? o.rule : 'max',   // ramenée à une règle connue par migrate()
     ncc: Number.isInteger(o.ncc) && o.ncc >= 1 && o.ncc <= MAXCC ? o.ncc : 2,
     annual: !!o.annual,
   };
@@ -476,6 +521,7 @@ document.addEventListener('click', e => {
   else if (t.dataset.act) {
     const a = t.dataset.act, row = t.closest('[data-i]'), r = row ? rows()[+row.dataset.i] : null;
     if (a === 'rt') r.rt = t.getAttribute('aria-pressed') !== 'true';
+    else if (a === 'sc') r.sc = scOf(r) === 'half' ? 'max' : 'half';
     else if (a === 'pw') { r.pw = !r.pw; if (!r.pw) delete r.w; }      // décocher « % » = retour aux parts égales
     else if (a === 'va') r.va = !r.va;
     else if (a === 'del') rows().splice(+row.dataset.i, 1);
