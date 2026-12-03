@@ -374,7 +374,7 @@ function render() {
 // matière en mode « modifier la maquette » : nom, ECTS, supprimer
 const editRowHTML = (r, i) => `<div class="row edit-row" data-i="${i}"><input class="in wide" data-f="n" value="${esc(r.n)}" aria-label="nom de la matière"><input class="in sm" data-f="e" inputmode="decimal" value="${esc(r.e)}" aria-label="ects"><button class="mini" data-act="del" aria-label="supprimer">×</button></div>`;
 
-// matière en mode normal : nom et réglages en haut, notes en dessous, option à choisir tout en bas
+// matière en mode normal : nom en haut, notes et réglages en dessous, option à choisir tout en bas
 function rowHTML(r, i) {
   const k = K(r), v = ccs(r), nm = j => (k === 1 ? 'note' : 'cc' + (j + 1));
   const opt = r.o ? `<label class="optw">ton option <select class="opt" data-f="oc"><option value="">à choisir…</option>${r.o.map(o => `<option${o === r.oc ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></label>` : '';
@@ -387,9 +387,10 @@ function rowHTML(r, i) {
     + '<button class="mini" data-act="rt" hidden>rattrapage ?</button>';
   return `<div class="row${r.va ? ' acq' : ''}" data-i="${i}">
     <div class="rhead"><div class="nm">${esc(r.n)}</div><div class="meta"><span class="ects">${fmt(ects(r))} ects</span><span data-chip></span></div></div>
+    ${r.va ? '' : `<div class="notes">${notes}</div>`}
     <div class="rtools">${tools}
       <button class="mini va" data-act="va" aria-pressed="${!!r.va}" title="matière déjà validée (redoublement)">${r.va ? '✓ validée' : 'validée ?'}</button></div>
-    ${r.va ? '' : `<div class="notes">${notes}</div>`}${r.pw && !r.va && k > 1 ? '<p class="pw-hint" data-pwhint></p>' : ''}${opt}</div>`;
+    ${r.pw && !r.va && k > 1 ? '<p class="pw-hint" data-pwhint></p>' : ''}${opt}</div>`;
 }
 
 // encadre en corail une saisie hors limites (note > 20, % > 100, ECTS > 60)
