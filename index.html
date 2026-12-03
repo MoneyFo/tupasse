@@ -15,7 +15,7 @@
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://moneyfo.github.io/tupasse/">
 <meta property="og:title" content="tupasse · combien il te faut au prochain exam ?">
-<meta property="og:description" content="Choisis ta licence UPF et ton semestre : la note à viser pour valider chaque bloc, calculée pour toi.">
+<meta property="og:description" content="Choisis ta licence UPF et ton semestre : la note à viser pour valider ton semestre, calculée pour toi.">
 <meta property="og:image" content="https://moneyfo.github.io/tupasse/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -87,11 +87,11 @@
 
       <div class="panel">
         <h3>règles de calcul</h3>
-        <div class="rule col"><span>le rattrapage…</span>
+        <div class="rule col"><span>le rattrapage (seconde chance), par défaut…</span>
           <div class="pills" role="group" aria-label="règle du rattrapage">
-            <button class="pill" data-rule="max">remplace la moyenne des CC s'il est meilleur</button>
-            <button class="pill" data-rule="cc">remplace le CC le plus faible</button>
-            <button class="pill" data-rule="moy3">moyenne des CC et du rattrapage</button></div></div>
+            <button class="pill" data-rule="max">cas 1 : remplace la moyenne des CC s'il est meilleur</button>
+            <button class="pill" data-rule="half">cas 2 : compte pour 50 % si c'est mieux</button></div></div>
+        <p class="rule-note">chaque enseignant choisit le cas de son UE, annoncé à la rentrée : bouton « cas 1 / cas 2 » sur chaque matière.</p>
         <div class="rule"><span>nombre de CC par défaut</span>
           <span class="step-ctl"><button class="mini" id="nccMinus" aria-label="un CC de moins">−</button><b id="nccVal">2</b><button class="mini" id="nccPlus" aria-label="un CC de plus">+</button></span></div>
         <p class="rule-note">chaque matière peut aussi avoir son propre nombre (menu « 2 CC ») et ses pourcentages (bouton « % »).</p>
@@ -108,9 +108,9 @@
     <div class="disc-h"><span class="disc-i" aria-hidden="true">!</span><h2 id="discT">DISCLAIMER</h2></div>
     <ul>
       <li>Les maquettes fournies proviennent directement de l'UPF (2024-2028, Informatique 2025-2026) : <a href="https://ged.ent.upf.pf/share/s/qbtefCsMStWH_AkOLtrRrA/folder" target="_blank" rel="noopener">voir les maquettes officielles ↗</a>. Les matières facultatives à 0 ects sont retirées du calcul.</li>
-      <li>une matière « validée » (déjà acquise) sort du calcul. la compensation annuelle est une option des règles de calcul. le calcul suppose la même note sur toutes les épreuves restantes.</li>
+      <li>Le bloc disciplinaire (DS) doit avoir 10 ; les autres blocs se compensent avec lui sur la moyenne du semestre (ou de l'année, en option), qui doit avoir 10 : <a href="https://www.upf.pf/sites/default/files/2025-09/RGE%202025-2026.pdf" target="_blank" rel="noopener">règlement des études UPF 2025-2026, art. 12 ↗</a>. Une matière « validée » (déjà acquise) sort du calcul. Le calcul suppose la même note sur toutes les épreuves restantes.</li>
     </ul>
-    <p class="disc-warn"><mark>Les notes éliminatoires, seconde chance… ne peuvent être prises en compte.</mark></p>
+    <p class="disc-warn"><mark>Les absences et les règles propres à une maquette ne sont pas prises en compte : vérifie les MCCC de ta licence. Le jury a le dernier mot.</mark></p>
   </section>
 
   <footer class="site-foot">
