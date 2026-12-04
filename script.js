@@ -6,7 +6,7 @@
  *   3. lecture et affichage des nombres
  *   4. calcul : note d'une matière, puis d'un bloc (note à viser), conditions pour valider
  *   5. affichage : accueil, liste des matières, carte résultat
- *   6. sauvegarde / restauration par code, thème
+ *   6. sauvegarde / restauration par code court, thème
  *   7. événements (clics et saisies)
  *
  * Vocabulaire des données d'une matière (une « ligne », r) :
@@ -374,23 +374,22 @@ function render() {
 // matière en mode « modifier la maquette » : nom, ECTS, supprimer
 const editRowHTML = (r, i) => `<div class="row edit-row" data-i="${i}"><input class="in wide" data-f="n" value="${esc(r.n)}" aria-label="nom de la matière"><input class="in sm" data-f="e" inputmode="decimal" value="${esc(r.e)}" aria-label="ects"><button class="mini" data-act="del" aria-label="supprimer">×</button></div>`;
 
-// matière en mode normal : nom en haut, notes et réglages en dessous, option à choisir tout en bas
+// matière en mode normal : nom et réglages en haut, notes en dessous, option à choisir tout en bas
 function rowHTML(r, i) {
   const k = K(r), v = ccs(r), nm = j => (k === 1 ? 'note' : 'cc' + (j + 1));
   const opt = r.o ? `<label class="optw">ton option <select class="opt" data-f="oc"><option value="">à choisir…</option>${r.o.map(o => `<option${o === r.oc ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></label>` : '';
   const sel = `<select class="in nk" data-f="k" aria-label="nombre d'épreuves">${Array.from({ length: MAXCC }, (_, n) => n + 1).map(n => `<option value="${n}"${n === k ? ' selected' : ''}>${n === 1 ? '1 note' : n + ' CC'}</option>`).join('')}</select>`;
   const notes = v.map((x, j) => `<div class="f"><span>${nm(j)}</span><input class="in" data-f="cc" data-j="${j}" inputmode="decimal" placeholder="?" value="${esc(x)}" aria-label="${nm(j)}">${r.pw && k > 1 ? `<span class="pct-wrap"><input class="in pct" data-f="w" data-j="${j}" inputmode="decimal" placeholder="${fmt(100 / k)}" value="${esc((r.w || [])[j] ?? '')}" aria-label="pourcentage de ${nm(j)}">%</span>` : ''}</div>`).join('')
-    + `<label class="f ra">rattrapage<input class="in" data-f="ra" inputmode="decimal" placeholder="—" value="${esc(r.ra)}"></label>`;
+    + `<label class="f ra">rattrapage<input class="in" data-f="ra" inputmode="decimal" placeholder="—" value="${esc(r.ra)}"></label>`
+    + `<button class="mini sc" data-act="sc" hidden aria-pressed="${scOf(r) === 'half'}" title="seconde chance de cette matière : cas 1, remplace la moyenne des CC si elle est meilleure ; cas 2, compte pour 50 % si c'est mieux">${scOf(r) === 'half' ? 'cas 2' : 'cas 1'}</button>`;
   const tools = r.va ? '' : sel
     + (k > 1 ? `<button class="mini pw" data-act="pw" aria-pressed="${!!r.pw}" title="modifier le pourcentage de chaque note">${r.pw ? '✓ %' : '%'}</button>` : '')
-    + `<button class="mini sc" data-act="sc" aria-pressed="${scOf(r) === 'half'}" title="seconde chance de cette matière : cas 1, remplace la moyenne des CC si elle est meilleure ; cas 2, compte pour 50 % si c'est mieux">${scOf(r) === 'half' ? 'cas 2' : 'cas 1'}</button>`
     + '<button class="mini" data-act="rt" hidden>rattrapage ?</button>';
   return `<div class="row${r.va ? ' acq' : ''}" data-i="${i}">
     <div class="rhead"><div class="nm">${esc(r.n)}</div><div class="meta"><span class="ects">${fmt(ects(r))} ects</span><span data-chip></span></div></div>
-    ${r.va ? '' : `<div class="notes">${notes}</div>`}
     <div class="rtools">${tools}
       <button class="mini va" data-act="va" aria-pressed="${!!r.va}" title="matière déjà validée (redoublement)">${r.va ? '✓ validée' : 'validée ?'}</button></div>
-    ${r.pw && !r.va && k > 1 ? '<p class="pw-hint" data-pwhint></p>' : ''}${opt}</div>`;
+    ${r.va ? '' : `<div class="notes">${notes}</div>`}${r.pw && !r.va && k > 1 ? '<p class="pw-hint" data-pwhint></p>' : ''}${opt}</div>`;
 }
 
 // encadre en corail une saisie hors limites (note > 20, % > 100, ECTS > 60)
@@ -417,9 +416,7 @@ function update() {
     if (t && p) t.textContent = `${fmt((gS[k] || []).reduce((s, r) => s + ects(r), 0))} ects`
       + (p.cur != null ? ` · moyenne ${fmt(p.cur)}` : '');
     const n = document.querySelector(`[data-bneed="${CSS.escape(k)}"]`), d = myDS(k);
-    if (n) n.innerHTML = S.edit || !p ? '' : !p.E ? '<span class="tag t">acquis</span>'
-      : !d ? '<span class="tag">compensable</span>'
-      : isOk(d.p) ? `<span class="tag t">${short(d.p)}</span>` : '<span class="tag">10 obligatoire</span>';
+    if (n) n.innerHTML = S.edit || !p || (p.E && !(d && isOk(d.p))) ? '' : `<span class="tag t">${p.E ? 'validé' : 'acquis'}</span>`;
   }
   // pastille de chaque matière (= note), bouton « rattrapage ? », total des pourcentages
   document.querySelectorAll('#list .row[data-i]').forEach(el => {
@@ -438,6 +435,8 @@ function update() {
     const late = [(myDS(r.b) || {}).p, all].filter(p => p && p.phase === 2), inR = late.some(p => p.inR(r)), avg = ccAvg(r);
     const m = avg == null || inR ? null : rated(r, num(r.ra));
     c.innerHTML = m == null ? '' : `<span class="tag ${late.length && m < 10 ? 'p' : ''}">= ${fmt(m)}</span>`;
+    const sc = el.querySelector('[data-act=sc]');
+    if (sc) sc.hidden = !inR && !ok(num(r.ra));
     if (bt) {
       bt.hidden = avg == null || ok(num(r.ra)) || !late.some(p => !isOk(p));
       bt.setAttribute('aria-pressed', inR);
@@ -480,22 +479,143 @@ function update() {
   $('sub').textContent = sub;
   // sous le grand chiffre : les conditions (blocs DS, moyenne), puis les autres blocs du semestre, compensables
   const line = (code, col, p, st) => `<div><span class="bk" style="--c:${col}">${esc(code)}</span><span class="bm">${p.cur != null ? 'moyenne ' + fmt(p.cur) : p.E ? 'pas encore de note' : 'matières acquises'}</span><span class="bs">${st}</span></div>`;
-  $('bl').innerHTML = !rows().length ? '' : G.map(x => (x.k === '*' ? line(ann ? 'année' : 'semestre', 'var(--coral)', x.p, short(x.p))
-    : line(BI(x.k).code + (ann ? ' ' + x.sem : ''), BI(x.k).col, x.p, short(x.p)))).join('')
+  $('bl').innerHTML = !rows().length ? '' : G.map(x => (x.k === '*' ? line(ann ? 'année' : 'sem.', '#fff', x.p, short(x.p))
+    : line(BI(x.k).code + (ann ? ' ' + x.sem : ''), BI(x.k).col, x.p, x.p.valid ? 'validé' : short(x.p)))).join('')
     + ord.filter(k => !isDS(k) && perS[k]).map(k => line(BI(k).code, BI(k).col, perS[k], perS[k].E ? 'compensable' : 'acquis')).join('');
 }
 
 /* ---------- 6. sauvegarde par code, thème ---------- */
 
-// code = « tupasse: » + JSON en base64 (unescape/escape : passage UTF-8 ↔ binaire pour btoa/atob)
-const enc = o => 'tupasse:' + btoa(unescape(encodeURIComponent(JSON.stringify(o))));
-const ioFill = () => { $('ioOut').value = enc({ v: 3, lic: S.lic, sem: S.sem, rule: S.rule, ncc: S.ncc, annual: S.annual, data: S.data, mod: S.mod }); $('ioMsg').textContent = ''; };
+/* code court : lettres et chiffres seulement, 2 derniers caractères de contrôle.
+ * les données sont une suite de [valeur, nombre de valeurs possibles], tassée en un seul grand nombre écrit en base 62.
+ * un semestre = l'empreinte de sa maquette (licence, semestre, noms) puis les notes dans l'ordre des matières :
+ * si les noms ou l'ordre changent ensuite, le semestre est refusé plutôt que de mélanger les notes.
+ * les matières sans saisie et les notes d'exemple ne sont pas gardées */
+const AL = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+const fnv = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0; return h; };
+const ctrl = s => { const h = fnv(s) % 3844; return AL[Math.floor(h / 62)] + AL[h % 62]; };
+const PRINTS = 62 ** 3, MAXROWS = 128;
+// empreinte d'une maquette ; accents, majuscules et ponctuation n'y changent rien
+const finger = (lic, sem) => fnv(lic + sem + LIC[lic].P[sem][1].map(x => '|' + x[1].toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '')).join('')) % PRINTS;
+const RT = [null, true, false], SC = [undefined, 'max', 'half'];
+
+// écriture : chaque fonction ajoute ses [valeur, base] à out
+function wText(out, s) {
+  const b = unescape(encodeURIComponent(String(s).slice(0, 900)));
+  out.push([b.length, 3844], ...[...b].map(c => [c.charCodeAt(0), 256]));
+}
+// note : 0 à 40 = demi-points, 41 = vide, 42 = centièmes, 43 = texte
+function wNote(out, v) {
+  const s = String(v ?? '').trim(), x = dec(s), c = Math.round(x * 100);
+  if (!s) out.push([41, 44]);
+  else if (x <= 20 && Number.isInteger(x * 2)) out.push([x * 2, 44]);
+  else if (x <= 20 && Math.abs(c - x * 100) < 1e-6) out.push([42, 44], [c, 2001]);
+  else { out.push([43, 44]); wText(out, s); }
+}
+// pourcentage : dixièmes, 1001 = vide, 1002 = texte
+function wPct(out, v) {
+  const s = String(v ?? '').trim(), x = dec(s), c = Math.round(x * 10);
+  if (!s) out.push([1001, 1003]);
+  else if (x <= 100 && Math.abs(c - x * 10) < 1e-6) out.push([c, 1003]);
+  else { out.push([1002, 1003]); wText(out, s); }
+}
+// ce qu'il faut garder d'une matière, et sa forme : 0 notes seules, 1 notes et rattrapage, 2 complète, 3 rien
+function pack(r) {
+  const cc = r.ex ? [] : (r.cc || []).slice(0, MAXCC), ra = r.ex ? '' : String(r.ra ?? '').trim();
+  while (cc.length && !String(cc[cc.length - 1] ?? '').trim()) cc.pop();
+  const a = Math.max(0, RT.indexOf(r.rt)) + 3 * Math.max(0, SC.indexOf(r.sc)) + (r.pw ? 9 : 0), b = (r.oc ? 1 : 0) + 2 * (r.k || 0);
+  return { cc, ra, a, b, kind: r.va || a || b || cc.length > S.ncc ? 2 : ra ? 1 : cc.length ? 0 : 3 };
+}
+function wRow(out, r, p) {
+  if (p.kind === 3) return;
+  if (p.kind < 2) {
+    for (let j = 0; j < S.ncc; j++) wNote(out, p.cc[j]);
+    if (p.kind === 1) wNote(out, p.ra);
+    return;
+  }
+  out.push([p.cc.length, 7], [r.va ? 1 : 0, 2], [p.ra ? 1 : 0, 2], [p.a, 18], [p.b, 14]);
+  p.cc.forEach(x => wNote(out, x));
+  if (p.ra) wNote(out, p.ra);
+  if (r.oc) wText(out, r.oc);
+  if (r.pw) { const w = (r.w || []).slice(0, MAXCC); out.push([w.length, 7]); w.forEach(x => wPct(out, x)); }
+}
+function saveCode() {
+  const out = [[S.ncc - 1, MAXCC], [S.annual ? 1 : 0, 2], [S.rule === 'half' ? 1 : 0, 2]];
+  for (const [key, list] of Object.entries(S.data)) {
+    const [lic, sem] = key.split(':'), pre = LIC[lic]?.P?.[sem]?.[1], rs = list.slice(0, MAXROWS - 1), ps = rs.map(pack);
+    if (!pre) continue;
+    const at = rs.map((r, i) => { const same = x => x && x[0] === r.b && x[1] === r.n && String(x[2]) === String(r.e); return same(pre[i]) ? i : pre.findIndex(same); });
+    const mod = S.mod[key] || rs.length !== pre.length || at.some((x, i) => x !== i);
+    if (!mod && ps.every(p => p.kind === 3)) continue;
+    const plain = ps.every(p => p.kind === 0);   // cas courant : pas besoin d'écrire la forme de chaque matière
+    out.push([1, 2], [finger(lic, sem), PRINTS], [pre.length, MAXROWS], [mod ? 1 : 0, 2], [plain ? 1 : 0, 2]);
+    if (mod) out.push([rs.length, MAXROWS]);
+    rs.forEach((r, i) => {
+      if (mod) {                                 // place dans la maquette, ou matière de l'étudiant en toutes lettres
+        out.push([at[i] < 0 ? pre.length : at[i], pre.length + 1]);
+        if (at[i] < 0) { wText(out, r.b); wText(out, r.n); wText(out, r.e); }
+      }
+      if (!plain) out.push([ps[i].kind, 4]);
+      wRow(out, r, ps[i]);
+    });
+  }
+  let n = 0n, s = '';
+  for (const [v, base] of out.reverse()) n = n * BigInt(base) + BigInt(v);
+  for (; n; n /= 62n) s = AL[Number(n % 62n)] + s;
+  return s + ctrl(s);
+}
+const ioFill = () => { $('ioOut').value = saveCode(); $('ioMsg').textContent = ''; };
+
+// lit un code court ; lance une erreur s'il est abîmé. lost : semestres dont la maquette a changé depuis
+function readShort(code) {
+  const body = code.slice(0, -2);
+  if (!/^[0-9A-Za-z]{2,}$/.test(code) || ctrl(body) !== code.slice(-2)) throw new Error('code abîmé');
+  let n = 0n;
+  for (const c of body) n = n * 62n + BigInt(AL.indexOf(c));
+  const int = base => { const v = Number(n % BigInt(base)); n /= BigInt(base); return v; };
+  const times = (k, f) => Array.from({ length: k }, () => f());
+  const text = () => decodeURIComponent(escape(times(int(3844), () => String.fromCharCode(int(256))).join('')));
+  const note = () => { const c = int(44); return c <= 40 ? fmt(c / 2) : c === 41 ? '' : c === 42 ? fmt(int(2001) / 100) : text(); };
+  const pct = () => { const c = int(1003); return c <= 1000 ? fmt(c / 10) : c === 1001 ? '' : text(); };
+  const ncc = int(MAXCC) + 1, annual = !!int(2), rule = int(2) ? 'half' : 'max';
+  const row = kind => {
+    const r = { cc: [], ra: '', rt: null, va: false };
+    if (kind < 2) { r.cc = times(ncc, note); while (r.cc.length && !r.cc[r.cc.length - 1]) r.cc.pop(); if (kind) r.ra = note(); }
+    if (kind !== 2) return r;
+    const len = int(7), va = int(2), ra = int(2), a = int(18), b = int(14), sc = SC[Math.floor(a / 3) % 3], k = b >> 1;
+    Object.assign(r, { cc: times(len, note), ra: ra ? note() : '', rt: RT[a % 3], va: !!va });
+    if (sc) r.sc = sc;
+    if (k) r.k = k;
+    if (b & 1) r.oc = text();
+    if (a >= 9) { r.pw = true; const w = times(int(7), pct); if (w.length) r.w = w; }
+    return r;
+  };
+  const sems = Object.keys(LIC).flatMap(lic => Object.keys(LIC[lic].P).map(sem => [lic, sem])), data = {}, mod = {};
+  let lost = 0;
+  while (int(2)) {
+    const id = int(PRINTS), total = int(MAXROWS), isMod = int(2), plain = int(2);
+    const items = times(isMod ? int(MAXROWS) : total, () => {
+      const i = isMod ? int(total + 1) : 0, own = isMod && i === total ? { b: text(), n: text(), e: text() } : null;
+      return { i, own, r: row(plain ? 0 : int(4)) };
+    });
+    const [lic, sem] = sems.find(([l, s]) => LIC[l].P[s][1].length === total && finger(l, s) === id) || [];
+    if (!lic) { lost++; continue; }
+    const base = fresh(sem, lic), key = lic + ':' + sem;
+    data[key] = items.map(({ i, own, r }, j) => (own ? { ...r, ...own } : { ...base[isMod ? i : j], ...r }));
+    if (isMod) mod[key] = true;
+  }
+  if (n) throw new Error('code trop long');
+  return { data, mod, rule, annual, ncc, lost };
+}
 
 // lit un code collé par l'utilisateur ; renvoie des données propres, ou null si le code est abîmé.
 // rien n'est modifié tant que tout le code n'a pas été vérifié (sinon un code faux effacerait les notes)
 function readSave(code) {
+  const c = String(code).replace(/\s+/g, '');
   let o;
-  try { o = JSON.parse(decodeURIComponent(escape(atob(String(code).trim().replace(/^tupasse:/, '').replace(/\s+/g, ''))))); }
+  try { return readShort(c); } catch (e) { /* pas un code court */ }
+  // anciens codes : « tupasse: » + JSON en base64
+  try { o = JSON.parse(decodeURIComponent(escape(atob(c.replace(/^tupasse:/, ''))))); }
   catch (e) { return null; }
   if (!o || !o.data || typeof o.data !== 'object' || Array.isArray(o.data)) return null;
   const str = x => (x == null ? '' : String(x));
@@ -554,12 +674,14 @@ document.addEventListener('click', e => {
     return;
   }
   if (t.id === 'ioLoad') {
-    const o = readSave($('ioIn').value);
-    if (!o) { $('ioMsg').textContent = 'ce code ne marche pas : vérifie que tu l’as copié en entier.'; return; }
-    if (Object.values(S.data).flat().some(noted) && !confirm('remplacer toutes les notes enregistrées dans ce navigateur ?')) return;
+    const { lost, ...o } = readSave($('ioIn').value) || {};
+    if (!o.data) { $('ioMsg').textContent = 'ce code ne marche pas : vérifie que tu l’as copié en entier.'; return; }
+    const gone = lost ? `${lost} semestre(s) du code ne peuvent pas être lus : leur maquette a changé depuis.` : '';
+    if (lost && !Object.keys(o.data).length) { $('ioMsg').textContent = gone + ' tes notes n’ont pas changé.'; return; }
+    if ((gone || Object.values(S.data).flat().some(noted)) && !confirm(`${gone} remplacer toutes les notes enregistrées dans ce navigateur ?`.trim())) return;
     Object.assign(S, o);
     migrate(); save(); render(); ioFill();
-    $('ioIn').value = ''; $('ioMsg').textContent = 'notes restaurées ✓';
+    $('ioIn').value = ''; $('ioMsg').textContent = 'notes restaurées ✓ ' + gone;
     return;
   }
   // actions qui changent l'état

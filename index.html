@@ -60,13 +60,13 @@
         <div class="io-col">
           <h3>sauvegarder</h3>
           <p>copie ce code et garde-le (notes, mémo, message à toi-même) pour retrouver tes notes sur un autre appareil.</p>
-          <textarea id="ioOut" class="in area" readonly rows="3" aria-label="code de sauvegarde"></textarea>
+          <textarea id="ioOut" class="in area" readonly rows="2" spellcheck="false" aria-label="code de sauvegarde"></textarea>
           <button class="btn cor" id="ioCopy">copier le code</button>
         </div>
         <div class="io-col">
           <h3>restaurer</h3>
           <p>colle un code de sauvegarde. il remplace les notes enregistrées dans ce navigateur.</p>
-          <textarea id="ioIn" class="in area" rows="3" placeholder="tupasse:…" aria-label="code à restaurer"></textarea>
+          <textarea id="ioIn" class="in area" rows="2" placeholder="ton code…" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="code à restaurer"></textarea>
           <button class="btn" id="ioLoad">restaurer mes notes</button>
         </div>
         <p class="io-msg" id="ioMsg" role="status"></p>
@@ -87,11 +87,11 @@
 
       <div class="panel">
         <h3>règles de calcul</h3>
-        <div class="rule col"><span>le rattrapage (seconde chance), par défaut…</span>
+        <div class="rule col"><span>le rattrapage…</span>
           <div class="pills" role="group" aria-label="règle du rattrapage">
-            <button class="pill" data-rule="max">cas 1 : remplace la moyenne des CC s'il est meilleur</button>
+            <button class="pill" data-rule="max">cas 1 : remplace les CC s'il est meilleur</button>
             <button class="pill" data-rule="half">cas 2 : compte pour 50 % si c'est mieux</button></div></div>
-        <p class="rule-note">chaque enseignant choisit le cas de son UE, annoncé à la rentrée : bouton « cas 1 / cas 2 » sur chaque matière.</p>
+        <p class="rule-note">chaque enseignant choisit son cas : il se change à côté du rattrapage de la matière.</p>
         <div class="rule"><span>nombre de CC par défaut</span>
           <span class="step-ctl"><button class="mini" id="nccMinus" aria-label="un CC de moins">−</button><b id="nccVal">2</b><button class="mini" id="nccPlus" aria-label="un CC de plus">+</button></span></div>
         <p class="rule-note">chaque matière peut aussi avoir son propre nombre (menu « 2 CC ») et ses pourcentages (bouton « % »).</p>
@@ -105,12 +105,12 @@
   </div>
   <!-- limites du calcul -->
   <section class="disc" aria-labelledby="discT">
-    <div class="disc-h"><span class="disc-i" aria-hidden="true">!</span><h2 id="discT">disclaimer</h2></div>
+    <div class="disc-h"><span class="disc-i" aria-hidden="true">!</span><h2 id="discT">DISCLAIMER</h2></div>
     <ul>
       <li>Les maquettes fournies proviennent directement de l'UPF (2024-2028, Informatique 2025-2026) : <a href="https://ged.ent.upf.pf/share/s/qbtefCsMStWH_AkOLtrRrA/folder" target="_blank" rel="noopener">voir les maquettes officielles ↗</a>. Les matières facultatives à 0 ects sont retirées du calcul.</li>
       <li>Le bloc disciplinaire (DS) doit avoir 10 ; les autres blocs se compensent avec lui sur la moyenne du semestre (ou de l'année, en option), qui doit avoir 10 : <a href="https://www.upf.pf/sites/default/files/2025-09/RGE%202025-2026.pdf" target="_blank" rel="noopener">règlement des études UPF 2025-2026, art. 12 ↗</a>. Une matière « validée » (déjà acquise) sort du calcul. Le calcul suppose la même note sur toutes les épreuves restantes.</li>
     </ul>
-    <p class="disc-warn"><mark>Les absences et les règles propres à une maquette ne sont pas prises en compte : vérifie les MCCC de ta licence. Le jury a le dernier mot.</mark></p>
+    <p class="disc-warn"><mark>Absences et règles propres à ta licence non prises en compte : vérifie tes MCCC. Le jury a le dernier mot.</mark></p>
   </section>
 
   <footer class="site-foot">

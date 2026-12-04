@@ -28,7 +28,9 @@ Choisis ta licence, puis ton semestre.
 - **Compensation annuelle** (option, S1 + S2, S3 + S4, S5 + S6) : le bloc DS doit avoir 10 dans chacun des deux semestres,
   et la moyenne de l'année doit avoir 10. Le semestre peut aussi passer seul : le site garde le chemin le plus facile.
 - **Matières à choix** (activité d'ouverture, option, LVE…) : un menu sous la matière pour indiquer ce que tu as pris.
-- **Sauvegarder / restaurer** : un code à copier pour retrouver ses notes sur un autre appareil.
+- **Sauvegarder / restaurer** : un code court à copier (20 à 40 caractères par semestre rempli, lettres et chiffres) pour
+  retrouver ses notes sur un autre appareil. Une faute de frappe est détectée. Si les noms ou l'ordre des matières d'un semestre
+  changent dans `licences.js`, les codes de ce semestre faits avant sont refusés ; changer des ECTS ou un bloc ne gêne pas. Les anciens codes (`tupasse:…`) marchent toujours.
 - **Une erreur dans la maquette ?** ouvre une issue GitHub pré-remplie avec la licence et le semestre.
 - Thème auto / clair / sombre (bouton dans le pied de page).
 - La maquette est modifiable : ajouter, renommer, supprimer des matières ou changer leurs ECTS.

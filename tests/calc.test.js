@@ -21,6 +21,7 @@ const ctx = vm.createContext({
 });
 for (const f of ['licences.js', 'script.js']) vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f });
 const run = code => vm.runInContext(code, ctx);
+run(`var enc = o => 'tupasse:' + btoa(unescape(encodeURIComponent(JSON.stringify(o))))`);   // anciens codes, toujours lus
 const first = run(`JSON.stringify(S)`);   // état d'un tout premier passage
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, `${msg} : ${a} au lieu de ${b}`);
@@ -239,6 +240,76 @@ test('saisies invalides et code sans notes refusés', () => {
   for (const v of ['12abc', '12/20', '-1', '21', 'abc', '1e1']) assert.ok(Number.isNaN(run(`num(${JSON.stringify(v)})`)), v);
   for (const [v, x] of [['12', 12], ['12,5', 12.5], [' 7. ', 7], [',5', 0.5]]) assert.strictEqual(run(`num(${JSON.stringify(v)})`), x, v);
   assert.strictEqual(run(`readSave(enc({data:null}))`), null);
+});
+
+test('code court : tout est retrouvé', () => {
+  run(`S.mod={};S.rule='half';S.ncc=3;S.annual=true;` + sample);
+  run(`Object.assign(rows()[0],{cc:['9,5','12.25','9,875'],ra:'14',rt:false,va:true,sc:'max',k:3,pw:true,w:['60','','33,3']});rows()[1].cc=['','7'];rows()[2].cc=['12abc']`);
+  run(`S.sem='S2';rows().find(r=>r.o).oc='Sport'`);
+  run(`S.sem='S3';rows()[0].n='Matière à moi ’ā';rows()[1].e='7,5';rows().splice(3,1);rows().push({b:'ES',n:'nouvelle',e:2,cc:['20'],ra:'',rt:null,va:false});S.mod['info:S3']=true`);
+  run(`S.lic='perso';S.sem='S1';S.data['perso:S1']=[{b:'DS',n:'A',e:'3',cc:['11'],ra:'',rt:true,va:false}];S.lic='maths';rows()`);
+  const o = JSON.parse(run(`JSON.stringify(readSave(saveCode()))`)), s1 = o.data['info:S1'], s3 = o.data['info:S3'];
+  assert.deepStrictEqual([o.rule, o.ncc, o.annual, o.lost, o.mod], ['half', 3, true, 0, { 'info:S3': true, 'perso:S1': true }]);
+  assert.deepStrictEqual(Object.keys(o.data), ['info:S1', 'info:S2', 'info:S3', 'perso:S1'], 'semestre vide non gardé');
+  const { cc, ra, rt, va, sc, k, pw, w } = s1[0];
+  assert.deepStrictEqual([cc, ra, rt, va, sc, k, pw, w], [['9,5', '12,25', '9,875'], '14', false, true, 'max', 3, true, ['60', '', '33,3']]);
+  assert.deepStrictEqual([s1.length, s1[1].cc, s1[2].cc, s1[9].cc], [10, ['', '7'], ['12abc'], ['14', '15']]);
+  assert.strictEqual(o.data['info:S2'].find(r => r.o).oc, 'Sport');
+  assert.deepStrictEqual([s3.length, s3[0].n, s3[1].e, s3.at(-1).n, s3.at(-1).cc], [run(`LIC.info.P.S3[1].length`), 'Matière à moi ’ā', '7,5', 'nouvelle', ['20']]);
+  assert.strictEqual(o.data['perso:S1'][0].rt, true);
+  // relire puis réécrire donne le même code
+  assert.strictEqual(run(`(()=>{const c=saveCode(),{lost,...o}=readSave(c);Object.assign(S,o);migrate();return saveCode()===c})()`), true);
+});
+
+test('code court : vraiment court, lettres et chiffres seulement', () => {
+  run(`S.mod={};rows().forEach((r,i)=>{r.cc=['12','13,5']})`);
+  const c = run(`saveCode()`);
+  assert.ok(/^[0-9A-Za-z]+$/.test(c) && c.length <= 26, `${c.length} caractères`);
+  run(`for(const s of Object.keys(LIC.info.P))rowsOf(s).forEach(r=>{r.cc=['12','13,5']})`);
+  const six = run(`saveCode()`).length;
+  assert.ok(six <= 140, `6 semestres : ${six} caractères`);
+  run(`S=${first}`);
+  assert.ok(run(`saveCode()`).length < 5, 'notes d’exemple non gardées');
+});
+
+test('code court abîmé refusé, mise en forme ignorée', () => {
+  run(`S.mod={};` + sample);
+  const c = run(`saveCode()`), read = x => run(`readSave(${JSON.stringify(x)})`);
+  assert.ok(read(` ${c.slice(0, 10)}\n${c.slice(10)} `));
+  // le contrôle (3844 valeurs) laisse passer moins d'une faute sur mille
+  let missed = 0, tries = 0;
+  for (let i = 0; i < c.length; i++) {
+    for (const x of 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789') if (x !== c[i]) { tries++; if (read(c.slice(0, i) + x + c.slice(i + 1))) missed++; }
+    tries++; if (read(c.slice(0, i))) missed++;
+  }
+  assert.ok(missed / tries < 0.001, `${missed} fautes non vues sur ${tries}`);
+  for (const x of ['', '0', 'tp2', null, 'é', 'tupasse:']) assert.strictEqual(read(x), null, String(x));
+});
+
+test('code court : maquette changée ensuite', () => {
+  const orig = run(`JSON.stringify(LIC.info.P.S1[1])`);
+  run(`S.mod={};rows().forEach((r,i)=>{r.cc=[String(i)]});rowsOf('S2').forEach(r=>{r.cc=['7']})`);
+  const c = run(`saveCode()`), read = change => {
+    run(`LIC.info.P.S1[1]=${orig};(p=>{${change}})(LIC.info.P.S1[1])`);
+    return run(`(()=>{const o=readSave('${c}');return (o.data['info:S1']||[]).map(r=>r.cc.filter(x=>x).join()).join()+'/'+o.lost+'/'+o.data['info:S2'].length})()`);
+  };
+  const same = '0,1,2,3,4,5,6,7,8,9/0/8';
+  assert.strictEqual(read(''), same);
+  assert.strictEqual(read(`p[0][2]=9;p[1][0]='TS'`), same, 'ECTS et bloc corrigés');
+  assert.strictEqual(read(`p[0][1]=p[0][1].toUpperCase().replace(',',' ;')`), same, 'majuscules et ponctuation');
+  for (const x of [`p.splice(2,0,['DS','Nouvelle',2])`, `p.splice(2,1)`, `p.reverse()`, `p[0][1]='Autre'`]) assert.strictEqual(read(x), '/1/8', x);
+  // semestre refusé seul : rien n'est effacé
+  run(`LIC.info.P.S1[1]=${orig};delete S.data['info:S2'];globalThis.one=saveCode();LIC.info.P.S1[1][0][1]='Autre';$('ioIn').value=one`);
+  asked = 0;
+  click({ target: { closest: () => ({ id: 'ioLoad', dataset: {} }) } });
+  assert.strictEqual(asked + '/' + run(`rows()[9].cc[0]`), '0/9');
+  run(`LIC.info.P.S1[1]=${orig}`);
+});
+
+test('code court : une empreinte différente par maquette', () => {
+  const p = JSON.parse(run(`JSON.stringify(Object.entries(LIC).flatMap(([l,v])=>Object.keys(v.P).map(s=>[finger(l,s),v.P[s][1].length])))`));
+  assert.strictEqual(new Set(p.map(x => x.join())).size, p.length);
+  assert.ok(p.every(x => x[1] < 127));
 });
 
 console.log(`\n${n} tests passés`);
